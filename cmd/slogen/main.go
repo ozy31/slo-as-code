@@ -5,6 +5,7 @@
 //	slogen generate -check -o deploy/rules ...      fail if committed output is stale
 //	slogen validate examples/*.yaml                 check specs only
 //	slogen dashboard -o out/dashboards examples/*.yaml   Grafana JSON per spec
+//	slogen datadog -o out/datadog examples/*.yaml       Terraform JSON for Datadog SLOs + monitors
 //	slogen explain examples/checkout.yaml           budgets and alert thresholds
 //	slogen version                                  build version
 package main
@@ -22,6 +23,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/ozy31/slo-as-code/internal/dashboard"
+	"github.com/ozy31/slo-as-code/internal/datadog"
 	"github.com/ozy31/slo-as-code/internal/rules"
 	"github.com/ozy31/slo-as-code/internal/spec"
 )
@@ -30,6 +32,7 @@ const usage = `usage:
   slogen validate <spec.yaml>...
   slogen generate [-o dir] [-format rules|prometheusrule] [-namespace ns] [-check] <spec.yaml>...
   slogen dashboard [-o dir] <spec.yaml>...
+  slogen datadog [-o dir] <spec.yaml>...
   slogen explain <spec.yaml>...
   slogen version
 `
@@ -107,9 +110,52 @@ func run(args []string) error {
 			return err
 		}
 		return dashboards(*outDir, fs.Args())
+	case "datadog":
+		fs := flag.NewFlagSet("datadog", flag.ContinueOnError)
+		outDir := fs.String("o", "out/datadog", "output directory")
+		if err := fs.Parse(args[1:]); err != nil {
+			return err
+		}
+		return datadogTF(*outDir, fs.Args())
 	default:
 		return errors.New(usage)
 	}
+}
+
+// datadogTF writes <service>.datadog.tf.json per spec. Specs without any
+// Datadog SLI are skipped, so one glob can cover every service.
+func datadogTF(outDir string, paths []string) error {
+	if len(paths) == 0 {
+		return errors.New(usage)
+	}
+	files, err := loadAll(paths)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(outDir, 0o755); err != nil {
+		return err
+	}
+	written := 0
+	for i, f := range files {
+		out, err := datadog.Render(f)
+		if errors.Is(err, datadog.ErrNoDatadogSLI) {
+			fmt.Printf("%s: skipped, no sli.datadog\n", paths[i])
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		dst := filepath.Join(outDir, f.Service+".datadog.tf.json")
+		if err := os.WriteFile(dst, append(out, '\n'), 0o644); err != nil {
+			return err
+		}
+		fmt.Printf("%s -> %s\n", paths[i], dst)
+		written++
+	}
+	if written == 0 {
+		return errors.New("no spec has sli.datadog")
+	}
+	return nil
 }
 
 func dashboards(outDir string, paths []string) error {

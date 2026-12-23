@@ -10,6 +10,10 @@ slos:
     sli:
       errors: sum(rate(http_requests_total{job="checkout", code=~"5.."}[$window]))
       total: sum(rate(http_requests_total{job="checkout"}[$window]))
+      # Optional: the same SLI in Datadog APM metrics, for `slogen datadog`.
+      datadog:
+        errors: sum:trace.http.request.errors{service:checkout,env:prod}.as_count()
+        total: sum:trace.http.request.hits{service:checkout,env:prod}.as_count()
     alerting:
       runbook: https://github.com/ozy31/slo-as-code/blob/main/docs/runbooks/burn-rate.md
       page:

@@ -2,12 +2,14 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"flag"
 	"os"
 	"path/filepath"
 	"testing"
 
 	"github.com/ozy31/slo-as-code/internal/dashboard"
+	"github.com/ozy31/slo-as-code/internal/datadog"
 	"github.com/ozy31/slo-as-code/internal/rules"
 	"github.com/ozy31/slo-as-code/internal/spec"
 )
@@ -42,6 +44,15 @@ func TestGolden(t *testing.T) {
 			t.Fatal(err)
 		}
 		check(t, filepath.Join("testdata", f.Service+".dashboard.golden"), append(dash, '\n'))
+
+		dd, err := datadog.Render(f)
+		switch {
+		case errors.Is(err, datadog.ErrNoDatadogSLI):
+		case err != nil:
+			t.Fatal(err)
+		default:
+			check(t, filepath.Join("testdata", f.Service+".datadog.golden"), append(dd, '\n'))
+		}
 	}
 }
 

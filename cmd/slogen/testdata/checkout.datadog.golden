@@ -1,0 +1,92 @@
+{
+  "resource": {
+    "datadog_service_level_objective": {
+      "checkout_availability": {
+        "name": "checkout availability",
+        "type": "metric",
+        "description": "Requests that do not fail with a 5xx.",
+        "query": {
+          "numerator": "(sum:trace.http.request.hits{service:checkout,env:prod}.as_count()) - (sum:trace.http.request.errors{service:checkout,env:prod}.as_count())",
+          "denominator": "sum:trace.http.request.hits{service:checkout,env:prod}.as_count()"
+        },
+        "thresholds": [
+          {
+            "timeframe": "30d",
+            "target": 99.9
+          }
+        ],
+        "tags": [
+          "managed-by:slogen",
+          "service:checkout",
+          "slo:availability",
+          "team:payments"
+        ]
+      }
+    },
+    "datadog_monitor": {
+      "checkout_availability_exhausted": {
+        "name": "checkout availability SLO error budget exhausted",
+        "type": "slo alert",
+        "query": "error_budget(\"${datadog_service_level_objective.checkout_availability.id}\").over(\"30d\") > 100",
+        "message": "checkout availability SLO (99.9% over 30d).\n\nThe whole error budget for the window is spent: the SLO is missed. Prioritise reliability work over new releases until it recovers.\n\nRunbook: https://github.com/ozy31/slo-as-code/blob/main/docs/runbooks/burn-rate.md",
+        "tags": [
+          "managed-by:slogen",
+          "service:checkout",
+          "slo:availability",
+          "team:payments",
+          "severity:warning",
+          "slo_alert:exhausted"
+        ],
+        "require_full_window": false
+      },
+      "checkout_availability_page_1h": {
+        "name": "checkout availability SLO burn rate page (1h/5m)",
+        "type": "slo alert",
+        "query": "burn_rate(\"${datadog_service_level_objective.checkout_availability.id}\").over(\"30d\").long_window(\"1h\").short_window(\"5m\") > 14.4",
+        "message": "checkout availability SLO (99.9% over 30d).\n\nBurning the error budget 14.4x faster than sustainable over 1h and 5m: 2% of the 30d budget would be gone within 1h.\n\nRunbook: https://github.com/ozy31/slo-as-code/blob/main/docs/runbooks/burn-rate.md",
+        "tags": [
+          "managed-by:slogen",
+          "service:checkout",
+          "slo:availability",
+          "team:payments",
+          "severity:critical",
+          "slo_alert:page"
+        ],
+        "priority": "1",
+        "require_full_window": false
+      },
+      "checkout_availability_page_6h": {
+        "name": "checkout availability SLO burn rate page (6h/30m)",
+        "type": "slo alert",
+        "query": "burn_rate(\"${datadog_service_level_objective.checkout_availability.id}\").over(\"30d\").long_window(\"6h\").short_window(\"30m\") > 6",
+        "message": "checkout availability SLO (99.9% over 30d).\n\nBurning the error budget 6x faster than sustainable over 6h and 30m: 5% of the 30d budget would be gone within 6h.\n\nRunbook: https://github.com/ozy31/slo-as-code/blob/main/docs/runbooks/burn-rate.md",
+        "tags": [
+          "managed-by:slogen",
+          "service:checkout",
+          "slo:availability",
+          "team:payments",
+          "severity:critical",
+          "slo_alert:page"
+        ],
+        "priority": "1",
+        "require_full_window": false
+      },
+      "checkout_availability_ticket_24h": {
+        "name": "checkout availability SLO burn rate ticket (24h/2h)",
+        "type": "slo alert",
+        "query": "burn_rate(\"${datadog_service_level_objective.checkout_availability.id}\").over(\"30d\").long_window(\"24h\").short_window(\"2h\") > 3",
+        "message": "checkout availability SLO (99.9% over 30d).\n\nBurning the error budget 3x faster than sustainable over 24h and 2h: 10% of the 30d budget would be gone within 24h.\n\nRunbook: https://github.com/ozy31/slo-as-code/blob/main/docs/runbooks/burn-rate.md",
+        "tags": [
+          "managed-by:slogen",
+          "service:checkout",
+          "slo:availability",
+          "team:payments",
+          "severity:warning",
+          "slo_alert:ticket"
+        ],
+        "priority": "3",
+        "require_full_window": false
+      }
+    }
+  }
+}
