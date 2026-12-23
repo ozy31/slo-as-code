@@ -1,6 +1,6 @@
 SPECS := $(wildcard examples/*.yaml)
 
-.PHONY: build test unit rules dashboards check promtool fmt clean
+.PHONY: build test unit rules dashboards datadog check promtool fmt clean
 
 build:
 	go build -o slogen ./cmd/slogen
@@ -17,6 +17,9 @@ rules:
 
 dashboards:
 	go run ./cmd/slogen dashboard -o out/dashboards $(SPECS)
+
+datadog:
+	go run ./cmd/slogen datadog -o out/datadog $(SPECS)
 
 check: rules ## promtool syntax and lint checks on generated rules
 	promtool check rules out/rules/*.yaml

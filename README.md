@@ -6,6 +6,8 @@ Service level objectives written as YAML and compiled by `slogen` into:
 - multi-window, multi-burn-rate page and ticket alerts (Google SRE Workbook)
 - a `PrometheusRule` custom resource for the Prometheus Operator
 - a Grafana dashboard per service
+- Datadog SLOs and burn-rate monitors as Terraform JSON, when the spec also
+  has Datadog queries
 
 promtool tests check that the alerts **fire** on a fast burn, **open a
 ticket but stay quiet** on a slow burn, and **resolve** soon after recovery.
@@ -36,6 +38,7 @@ go run ./cmd/slogen validate examples/*.yaml
 go run ./cmd/slogen generate -o out/rules examples/*.yaml
 go run ./cmd/slogen generate -o out/k8s -format prometheusrule examples/*.yaml
 go run ./cmd/slogen dashboard -o out/dashboards examples/*.yaml
+go run ./cmd/slogen datadog -o out/datadog examples/*.yaml
 go run ./cmd/slogen explain examples/checkout.yaml
 go run ./cmd/slogen version
 ```
@@ -193,6 +196,46 @@ regenerated rules, and a hand edit to a generated file is caught.
 
 All series carry `service`, `slo` and the file's `labels`. The rule files
 use the standard Prometheus format, which vmalert (VictoriaMetrics) also reads.
+
+## Datadog
+
+A spec can carry the same SLI as Datadog metric queries. Prometheus rules
+and Datadog resources then come from one file, so the objective and the
+alert policy cannot drift between the two:
+
+```yaml
+    sli:
+      errors: sum(rate(http_requests_total{job="checkout", code=~"5.."}[$window]))
+      total: sum(rate(http_requests_total{job="checkout"}[$window]))
+      datadog:
+        errors: sum:trace.http.request.errors{service:checkout,env:prod}.as_count()
+        total: sum:trace.http.request.hits{service:checkout,env:prod}.as_count()
+```
+
+`slogen datadog -o infra/datadog examples/*.yaml` writes
+`<service>.datadog.tf.json` for the `DataDog/datadog` Terraform provider:
+
+| Spec | Datadog resource |
+| --- | --- |
+| SLO | `datadog_service_level_objective`, type `metric`, good = total − errors |
+| `alerting.page` | `slo alert` monitors `burn_rate(...)` for 1h/5m > 14.4 and 6h/30m > 6, priority 1 |
+| `alerting.ticket` | `slo alert` monitor for 24h/2h > 3, priority 3 |
+| `alerting.exhausted` | `slo alert` monitor `error_budget(...) > 100` |
+| labels, severity labels | tags (`team:payments`, `severity:critical`, `slo_alert:page`) |
+| `alerting.runbook`, `annotations` | monitor message |
+
+Differences from the Prometheus output, on purpose:
+
+- Datadog accepts burn-rate long windows up to 48h, so the 3d/6h ticket row
+  is not generated. The 24h/2h row still opens a ticket for slow burns.
+- Datadog SLO timeframes are 7d, 30d or 90d. A 28d spec fails with a clear
+  error instead of being silently rounded.
+- No notification handles are written into messages. Route with Datadog
+  notification rules on the tags, so changing an on-call rotation does not
+  need a regenerated monitor.
+
+Specs without `sli.datadog` are skipped, so one glob covers a mixed estate.
+CI runs `terraform validate` on the generated files.
 
 ## Development
 

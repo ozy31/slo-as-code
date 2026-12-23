@@ -37,3 +37,29 @@ jobs:
         run: |
           make dashboards
           for f in out/dashboards/*.json; do jq empty "$f"; done
+
+  datadog-terraform:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_wrapper: false
+
+      - name: Generated Datadog resources are valid Terraform
+        run: |
+          go run ./cmd/slogen datadog -o out/datadog examples/*.yaml
+          cat > out/datadog/versions.tf <<'TF'
+          terraform {
+            required_providers {
+              datadog = { source = "DataDog/datadog" }
+            }
+          }
+          TF
+          terraform -chdir=out/datadog init -backend=false -input=false
+          terraform -chdir=out/datadog validate
