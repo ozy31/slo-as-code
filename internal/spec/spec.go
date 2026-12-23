@@ -43,6 +43,18 @@ type SLI struct {
 	Errors  string   `yaml:"errors,omitempty"`
 	Total   string   `yaml:"total,omitempty"`
 	Latency *Latency `yaml:"latency,omitempty"`
+	// Datadog holds the same SLI as Datadog metric queries. It is optional
+	// and only used by `slogen datadog`; the Prometheus queries stay the
+	// source for rules and dashboards.
+	Datadog *DatadogSLI `yaml:"datadog,omitempty"`
+}
+
+// DatadogSLI is bad and total events as Datadog metric queries, e.g.
+// sum:trace.http.request.errors{service:checkout}.as_count(). Datadog SLOs
+// count events, so both queries must end in .as_count().
+type DatadogSLI struct {
+	Errors string `yaml:"errors"`
+	Total  string `yaml:"total"`
 }
 
 // Latency describes "requests faster than Threshold are good" on a
@@ -233,6 +245,18 @@ func (f *File) Validate() error {
 			}
 			if _, err := strconv.ParseFloat(l.Threshold, 64); err != nil {
 				errs = append(errs, fmt.Errorf("%s: sli.latency.threshold %q must be a bucket boundary such as \"0.3\"", at, l.Threshold))
+			}
+		}
+		if d := s.SLI.Datadog; d != nil {
+			for _, q := range []struct{ field, query string }{{"sli.datadog.errors", d.Errors}, {"sli.datadog.total", d.Total}} {
+				switch {
+				case strings.TrimSpace(q.query) == "":
+					errs = append(errs, fmt.Errorf("%s: %s is required", at, q.field))
+				case strings.Contains(q.query, WindowPlaceholder):
+					errs = append(errs, fmt.Errorf("%s: %s is a Datadog query; Datadog applies the window itself, remove %s", at, q.field, WindowPlaceholder))
+				case !strings.HasSuffix(strings.TrimSpace(q.query), ".as_count()"):
+					errs = append(errs, fmt.Errorf("%s: %s must end in .as_count() (Datadog SLOs count events)", at, q.field))
+				}
 			}
 		}
 		for field, q := range map[string]string{"sli.errors": s.SLI.Errors, "sli.total": s.SLI.Total} {

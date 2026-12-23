@@ -1,0 +1,17 @@
+service: checkout
+slos:
+  - name: availability
+    objective: 99.9
+    sli:
+      errors: sum(rate(http_requests_total{code=~"5.."}[$window]))
+      total: sum(rate(http_requests_total[$window]))
+      datadog:
+        errors: sum:trace.http.request.errors{service:checkout}.as_count()
+        total: sum:trace.http.request.hits{service:checkout}.as_rate()
+  - name: latency
+    objective: 99
+    sli:
+      errors: sum(rate(slow_total[$window]))
+      total: sum(rate(all_total[$window]))
+      datadog:
+        errors: sum:slow{*}.rollup(sum, $window).as_count()

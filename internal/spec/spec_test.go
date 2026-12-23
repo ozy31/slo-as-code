@@ -130,3 +130,19 @@ func TestCustomAnnotationIsAccepted(t *testing.T) {
 		t.Errorf("dashboard_url should be allowed: %v", err)
 	}
 }
+
+func TestDatadogSLIValidation(t *testing.T) {
+	_, err := Load("testdata/datadog-invalid.yaml")
+	if err == nil {
+		t.Fatal("expected an error")
+	}
+	for _, want := range []string{
+		"slos[0] (availability): sli.datadog.total must end in .as_count()",
+		"slos[1] (latency): sli.datadog.errors is a Datadog query",
+		"slos[1] (latency): sli.datadog.total is required",
+	} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error does not mention %q:\n%v", want, err)
+		}
+	}
+}
