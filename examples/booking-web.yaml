@@ -1,0 +1,46 @@
+# Booking web tier (PHP-FPM behind nginx): availability for Prometheus and Datadog,
+# latency for Prometheus only. 30-day windows: with 7d, the workbook's slower alert rows
+# drop below a 1x burn rate and would fire while the service is on track (see
+# `slogen explain`).
+service: booking-web
+labels:
+  team: booking
+slos:
+  - name: availability
+    description: Booking requests that do not fail with a 5xx.
+    objective: 99.5
+    window: 30d
+    sli:
+      errors: sum(rate(nginx_http_requests_total{service="booking-web", status=~"5.."}[$window]))
+      total: sum(rate(nginx_http_requests_total{service="booking-web"}[$window]))
+      datadog:
+        errors: sum:trace.web.request.errors{service:booking-web,env:prod}.as_count()
+        total: sum:trace.web.request.hits{service:booking-web,env:prod}.as_count()
+    alerting:
+      runbook: https://github.com/ozy31/slo-as-code/blob/main/docs/runbooks/burn-rate.md
+      page:
+        labels:
+          severity: critical
+      ticket:
+        labels:
+          severity: warning
+      exhausted:
+        labels:
+          severity: warning
+
+  # APM gives Datadog latency percentiles, not counts of slow requests, so this SLO has no
+  # datadog block: a Datadog latency SLO would be a monitor-based or time-slice SLO instead.
+  - name: latency
+    description: Booking pages served in under 500 ms.
+    objective: 95
+    window: 30d
+    sli:
+      latency:
+        metric: nginx_http_request_duration_seconds
+        threshold: "0.5"
+        selector: service="booking-web"
+    alerting:
+      runbook: https://github.com/ozy31/slo-as-code/blob/main/docs/runbooks/burn-rate.md
+      ticket:
+        labels:
+          severity: warning
