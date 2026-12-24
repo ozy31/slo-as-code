@@ -1,6 +1,9 @@
 package rules
 
 import (
+	"time"
+
+	"github.com/ozy31/slo-as-code/internal/spec"
 	"strings"
 	"testing"
 )
@@ -30,5 +33,30 @@ func TestExplainMarksUnconfiguredClasses(t *testing.T) {
 	}
 	if !strings.Contains(b.String(), "page (off)") {
 		t.Errorf("batch-ingest has no page alert, output:\n%s", b.String())
+	}
+}
+
+func TestExplainWarnsWhenAlertsFireBelowOneX(t *testing.T) {
+	sev := spec.Severity{Labels: map[string]string{"severity": "warning"}}
+	f := &spec.File{Service: "weekly", SLOs: []spec.SLO{{
+		Name: "availability", Objective: 99.5,
+		Window:   spec.Duration{Duration: 7 * 24 * time.Hour},
+		Alerting: spec.Alerting{Page: sev, Ticket: sev},
+	}}}
+	var b strings.Builder
+	if err := Explain(&b, f); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(b.String(), "below 1x: fires while on track") || !strings.Contains(b.String(), "warning: a 7d window") {
+		t.Fatalf("no low burn-rate warning:\n%s", b.String())
+	}
+
+	f.SLOs[0].Window.Duration = 30 * 24 * time.Hour
+	b.Reset()
+	if err := Explain(&b, f); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(b.String(), "warning:") {
+		t.Fatalf("30d window should not warn:\n%s", b.String())
 	}
 }

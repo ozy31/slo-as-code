@@ -106,6 +106,12 @@ is `burn rate × error budget`. Deriving the burn rate from the budget fraction
 means a 28-day SLO gets correctly scaled thresholds instead of reusing
 the 30-day numbers.
 
+The table is tuned for windows of about a month. On a 7-day window the
+slower rows drop to 0.7x and 0.23x: they would alert on a service that is
+spending its budget slower than sustainable and will meet its objective.
+`slogen explain` flags any configured alert below 0.9x and suggests a
+28-30 day window or turning that class off.
+
 The long window proves the problem is big enough to matter. The short
 window proves it is still happening, so a page clears within minutes of a
 fix rather than staying open for an hour.
