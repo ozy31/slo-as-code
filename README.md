@@ -235,6 +235,9 @@ Differences from the Prometheus output, on purpose:
   need a regenerated monitor.
 
 Specs without `sli.datadog` are skipped, so one glob covers a mixed estate.
+If the generated files are committed, `slogen datadog -check -o infra/datadog specs/*.yaml`
+in CI fails when a spec changed without regenerating them, the same way
+`generate -check` guards the Prometheus rules.
 CI runs `terraform validate` on the generated files.
 
 ## Development

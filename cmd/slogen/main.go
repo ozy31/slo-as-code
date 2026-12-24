@@ -32,7 +32,7 @@ const usage = `usage:
   slogen validate <spec.yaml>...
   slogen generate [-o dir] [-format rules|prometheusrule] [-namespace ns] [-check] <spec.yaml>...
   slogen dashboard [-o dir] <spec.yaml>...
-  slogen datadog [-o dir] <spec.yaml>...
+  slogen datadog [-o dir] [-check] <spec.yaml>...
   slogen explain <spec.yaml>...
   slogen version
 `
@@ -113,8 +113,12 @@ func run(args []string) error {
 	case "datadog":
 		fs := flag.NewFlagSet("datadog", flag.ContinueOnError)
 		outDir := fs.String("o", "out/datadog", "output directory")
+		check := fs.Bool("check", false, "write nothing; fail if files in -o differ from what would be generated")
 		if err := fs.Parse(args[1:]); err != nil {
 			return err
+		}
+		if *check {
+			return checkDatadog(*outDir, fs.Args())
 		}
 		return datadogTF(*outDir, fs.Args())
 	default:
@@ -122,38 +126,78 @@ func run(args []string) error {
 	}
 }
 
+// renderDatadog returns one output per spec that has a Datadog SLI.
+func renderDatadog(outDir string, paths []string) ([]output, error) {
+	if len(paths) == 0 {
+		return nil, errors.New(usage)
+	}
+	files, err := loadAll(paths)
+	if err != nil {
+		return nil, err
+	}
+	var outs []output
+	for i, f := range files {
+		out, err := datadog.Render(f)
+		if errors.Is(err, datadog.ErrNoDatadogSLI) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		outs = append(outs, output{
+			source: paths[i],
+			path:   filepath.Join(outDir, f.Service+".datadog.tf.json"),
+			data:   append(out, '\n'),
+		})
+	}
+	if len(outs) == 0 {
+		return nil, errors.New("no spec has sli.datadog")
+	}
+	return outs, nil
+}
+
+// checkDatadog fails when committed Datadog Terraform is stale or missing,
+// like `generate -check` does for rules. A changed objective that was not
+// regenerated would otherwise leave Datadog alerting on the old target.
+func checkDatadog(outDir string, paths []string) error {
+	outs, err := renderDatadog(outDir, paths)
+	if err != nil {
+		return err
+	}
+	var stale []string
+	for _, out := range outs {
+		current, err := os.ReadFile(out.path)
+		switch {
+		case errors.Is(err, os.ErrNotExist):
+			stale = append(stale, out.path+" (missing)")
+		case err != nil:
+			return err
+		case !bytes.Equal(current, out.data):
+			stale = append(stale, out.path)
+		}
+	}
+	if len(stale) > 0 {
+		return fmt.Errorf("generated Datadog files are out of date, run slogen datadog:\n  %s", strings.Join(stale, "\n  "))
+	}
+	fmt.Printf("%d generated Datadog files up to date\n", len(outs))
+	return nil
+}
+
 // datadogTF writes <service>.datadog.tf.json per spec. Specs without any
 // Datadog SLI are skipped, so one glob can cover every service.
 func datadogTF(outDir string, paths []string) error {
-	if len(paths) == 0 {
-		return errors.New(usage)
-	}
-	files, err := loadAll(paths)
+	outs, err := renderDatadog(outDir, paths)
 	if err != nil {
 		return err
 	}
 	if err := os.MkdirAll(outDir, 0o755); err != nil {
 		return err
 	}
-	written := 0
-	for i, f := range files {
-		out, err := datadog.Render(f)
-		if errors.Is(err, datadog.ErrNoDatadogSLI) {
-			fmt.Printf("%s: skipped, no sli.datadog\n", paths[i])
-			continue
-		}
-		if err != nil {
+	for _, out := range outs {
+		if err := os.WriteFile(out.path, out.data, 0o644); err != nil {
 			return err
 		}
-		dst := filepath.Join(outDir, f.Service+".datadog.tf.json")
-		if err := os.WriteFile(dst, append(out, '\n'), 0o644); err != nil {
-			return err
-		}
-		fmt.Printf("%s -> %s\n", paths[i], dst)
-		written++
-	}
-	if written == 0 {
-		return errors.New("no spec has sli.datadog")
+		fmt.Printf("%s -> %s\n", out.source, out.path)
 	}
 	return nil
 }

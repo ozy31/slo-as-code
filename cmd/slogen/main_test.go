@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"strings"
@@ -92,5 +93,31 @@ func TestPrometheusRuleNamespace(t *testing.T) {
 	}
 	if err := run([]string{"generate", "-o", dir, "-namespace", "monitoring", paths[0]}); err == nil {
 		t.Error("-namespace with plain rules should be refused")
+	}
+}
+
+func TestDatadogCheckDetectsStaleAndMissingFiles(t *testing.T) {
+	dir := t.TempDir()
+	specs := []string{"../../examples/checkout.yaml", "../../examples/batch-ingest.yaml"}
+
+	if err := run(append([]string{"datadog", "-check", "-o", dir}, specs...)); err == nil || !strings.Contains(err.Error(), "(missing)") {
+		t.Fatalf("want a missing-file error, got %v", err)
+	}
+	if err := run(append([]string{"datadog", "-o", dir}, specs...)); err != nil {
+		t.Fatal(err)
+	}
+	if err := run(append([]string{"datadog", "-check", "-o", dir}, specs...)); err != nil {
+		t.Fatalf("fresh output reported stale: %v", err)
+	}
+	p := filepath.Join(dir, "checkout.datadog.tf.json")
+	raw, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, bytes.Replace(raw, []byte(`"target": 99.9`), []byte(`"target": 99.5`), 1), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := run(append([]string{"datadog", "-check", "-o", dir}, specs...)); err == nil || !strings.Contains(err.Error(), "checkout.datadog.tf.json") {
+		t.Fatalf("want a stale-file error, got %v", err)
 	}
 }
